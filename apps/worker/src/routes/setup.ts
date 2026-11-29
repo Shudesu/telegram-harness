@@ -122,6 +122,10 @@ export function mountSetup(app: Hono, deps: Deps): void {
       const identity = await verifyToken(deps, token);
       if (tokenEnvName === "") {
         tokenEnvName = suggestTokenEnvName(identity.username);
+        const clash = (await deps.repo.listBots()).find((bot) => bot.tokenEnvName === tokenEnvName);
+        if (clash && clash.name !== `@${identity.username}`) {
+          throw new SetupFailure(409, "secret_name_taken", `${tokenEnvName} は別の Bot（${clash.name}）が使っています。`, "別のユーザー名の Bot です。上書きを防ぐため保存しませんでした。シークレット名を自分で決めて登録してください。");
+        }
         await deps.secrets.put(tokenEnvName, token);
       }
       const existing = (await deps.repo.listBots()).find((bot) => bot.tokenEnvName === tokenEnvName);

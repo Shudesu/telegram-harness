@@ -29,11 +29,13 @@ export interface ConnectBotViewProps {
   /** Form wiring. Omitted in the demo, where the buttons are inert. */
   action?: (formData: FormData) => void;
   secretAction?: (formData: FormData) => void;
+  /** A failed 登録する attempt, shown inside the needs_secret card so the form stays usable. */
+  secretError?: ConnectState;
   media?: { figure: string | null; video: string | null };
 }
 
 export function ConnectBotView(props: ConnectBotViewProps): ReactNode {
-  const { inputProps, check, value, server, pending, reveal, onReveal, action, secretAction } = props;
+  const { inputProps, check, value, server, pending, reveal, onReveal, action, secretAction, secretError } = props;
   const media = props.media ?? SETUP_MEDIA;
   const hint = fieldHint(value, check);
   const blocked = value.trim().length === 0 || !check.ok || pending === true;
@@ -76,15 +78,16 @@ export function ConnectBotView(props: ConnectBotViewProps): ReactNode {
           <button type="submit" disabled={blocked} data-primary="connect" style={{ ...buttonStyle, opacity: blocked ? 0.5 : 1 }}>
             {pending ? "Telegram に確認中…" : "接続する"}
           </button>
-          <ServerResult state={server} secretAction={secretAction} />
           <p style={{ fontSize: 12, margin: 0, color: "#6b6357" }}>貼ったトークンは画面に保存しません。確認のために Telegram へ1回だけ問い合わせ（getMe）、サーバーのシークレットに入れます。</p>
         </form>
+        {/* Sibling of the paste form: the register form inside the result must not be nested in it. */}
+        <div style={{ gridColumn: "1 / -1" }}><ServerResult state={server} secretAction={secretAction} secretError={secretError} /></div>
       </div>
     </section>
   );
 }
 
-export function ServerResult({ state, secretAction }: { state: ConnectState; secretAction?: (formData: FormData) => void }): ReactNode {
+export function ServerResult({ state, secretAction, secretError }: { state: ConnectState; secretAction?: (formData: FormData) => void; secretError?: ConnectState }): ReactNode {
   if (state.kind === "idle") return null;
   if (state.kind === "error") {
     return (
@@ -108,6 +111,11 @@ export function ServerResult({ state, secretAction }: { state: ConnectState; sec
       <div style={{ fontSize: 14 }}>{state.fix}</div>
       <pre style={{ background: "#1c1915", color: "#f4f1ea", padding: 8, overflowX: "auto", margin: "8px 0" }}><code>{SECRET_SET_COMMAND(state.tokenEnvName)}</code></pre>
       <div style={{ fontSize: 13 }}>コマンドの後にトークンを聞かれるので、そこに貼ります（コマンドの一部には書きません）。</div>
+      {secretError && secretError.kind === "error" ? (
+        <div role="alert" data-result="error" data-code={secretError.code} style={{ marginTop: 8 }}>
+          <strong style={{ color: toneColor.warn }}>{secretError.message}</strong> <span style={{ fontSize: 14 }}>{secretError.fix}</span>
+        </div>
+      ) : null}
       {secretAction ? (
         <form action={secretAction} style={{ display: "flex", gap: 8, marginTop: 8 }}>
           <input name="tokenEnvName" defaultValue={state.tokenEnvName} aria-label="シークレット名" style={{ ...fieldStyle, marginTop: 0 }} />

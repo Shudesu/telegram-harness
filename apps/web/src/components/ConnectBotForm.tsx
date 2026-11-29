@@ -13,8 +13,10 @@ export function ConnectBotForm({ connect, register }: { connect: ServerAction; r
   const [reveal, setReveal] = useState(false);
   const [state, connectAction, connecting] = useActionState(connect, { kind: "idle" } as ConnectState);
   const [registered, registerAction, registering] = useActionState(register, { kind: "idle" } as ConnectState);
-  // The newest answer wins: after "登録する" its result replaces the first one.
-  const server = registered.kind !== "idle" ? registered : state;
+  const [latest, setLatest] = useState<"connect" | "register">("connect");
+  // The newest answer wins. A failed "登録する" keeps the needs_secret card (and its form) and shows the error inside it.
+  const registerFailed = latest === "register" && registered.kind === "error" && state.kind === "needs_secret";
+  const server = latest === "register" && registered.kind !== "idle" && !registerFailed ? registered : state;
   return (
     <ConnectBotView
       value={value}
@@ -24,8 +26,9 @@ export function ConnectBotForm({ connect, register }: { connect: ServerAction; r
       reveal={reveal}
       onReveal={setReveal}
       inputProps={{ value, onChange: (event) => setValue(event.target.value) }}
-      action={connectAction}
-      secretAction={registerAction}
+      action={(formData) => { setLatest("connect"); connectAction(formData); }}
+      secretAction={(formData) => { setLatest("register"); registerAction(formData); }}
+      secretError={registerFailed ? registered : undefined}
     />
   );
 }
