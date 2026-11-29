@@ -1,9 +1,15 @@
+import { ConnectBotForm } from "../components/ConnectBotForm";
+import { NextStepCard } from "../components/NextStepCard";
+import type { SetupStage } from "../lib/setup-model";
 import {
   approveAccountAction,
   approveDraft,
+  connectBot,
   createDraft,
   forgetUserSession,
   rejectAccountAction,
+  registerBotSecret,
+  registerChannel,
   rejectDraft,
   requestAddBotAdmin,
   requestBotFatherCreate,
@@ -53,6 +59,17 @@ interface UserStatus {
   login?: { status?: string; hint?: string | null } | null;
 }
 
+interface SetupStatus {
+  stage: SetupStage;
+  bots: Array<{ id: string; name: string }>;
+}
+
+interface ChannelRow {
+  id: string;
+  title: string;
+  chatId: string;
+}
+
 interface OwnedChatRow {
   id: string;
   title: string;
@@ -66,8 +83,8 @@ async function readJson<T>(response: Response): Promise<T | null> {
   return (await response.json()) as T;
 }
 
-export default async function HomePage({ searchParams }: { searchParams: Promise<{ notice?: string }> }) {
-  const notice = (await searchParams).notice;
+export default async function HomePage({ searchParams }: { searchParams: Promise<{ notice?: string; connected?: string }> }) {
+  const { notice, connected } = await searchParams;
   const base = process.env.TELEGRAM_HARNESS_API_URL;
   const key = process.env.API_KEY;
   if (!base || !key) {
@@ -83,18 +100,24 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   let accountActions: AccountActionRow[] = [];
   let messages: MessageRow[] = [];
   let chats: OwnedChatRow[] = [];
+  let setup: SetupStatus | null = null;
+  let channels: ChannelRow[] = [];
   let userStatus: UserStatus | null = null;
   let mode = "unknown";
   let userMode = "unknown";
   let loadError = "";
   try {
-    const [queueRes, messageRes, healthRes, statusRes, chatRes] = await Promise.all([
+    const [queueRes, messageRes, healthRes, statusRes, chatRes, setupRes, channelRes] = await Promise.all([
       fetch(`${base}/api/approvals`, { headers, cache: "no-store" }),
       fetch(`${base}/api/messages`, { headers, cache: "no-store" }),
       fetch(`${base}/api/health`, { cache: "no-store" }),
       fetch(`${base}/api/user/status`, { headers, cache: "no-store" }),
       fetch(`${base}/api/user/chats`, { headers, cache: "no-store" }),
+      fetch(`${base}/api/setup/status`, { headers, cache: "no-store" }),
+      fetch(`${base}/api/channels`, { headers, cache: "no-store" }),
     ]);
+    setup = (await readJson<{ data: SetupStatus }>(setupRes))?.data ?? null;
+    channels = (await readJson<{ data: ChannelRow[] }>(channelRes))?.data ?? [];
     const queue = await readJson<{ data: DraftRow[]; accountActions?: AccountActionRow[] }>(queueRes);
     approvals = queue?.data ?? [];
     accountActions = queue?.accountActions ?? [];
@@ -107,6 +130,22 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   } catch (error) {
     loadError = error instanceof Error ? error.message : "load_failed";
   }
+
+  const stage: SetupStage = setup?.stage ?? "ready";
+  if (stage === "connect_bot") {
+    // Nothing else works before a bot is connected, so the connection screen is the whole page.
+    return (
+      <main style={{ maxWidth: 900, margin: "32px auto", padding: "0 20px 64px" }}>
+        <p style={{ letterSpacing: "0.08em", textTransform: "uppercase", fontSize: 12 }}>Telegram Harness</p>
+        <h1 style={{ fontWeight: 500, fontSize: 36, margin: "8px 0" }}>はじめに、Bot をつなぎます</h1>
+        <p>下書きの作成・承認・公開は、Bot がつながってから使えます。</p>
+        {notice ? <p style={{ background: "#fff", border: "1px solid #d9d2c5", padding: "12px 14px" }}>{notice}</p> : null}
+        <NextStepCard stage="connect_bot" />
+        <ConnectBotForm connect={connectBot} register={registerBotSecret} />
+      </main>
+    );
+  }
+  const firstBot = setup?.bots[0];
 
   return (
     <main style={{ maxWidth: 760, margin: "32px auto", padding: "0 20px 64px" }}>
@@ -121,13 +160,50 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <p style={{ background: "#fff", border: "1px solid #d9d2c5", padding: "12px 14px" }}>{notice}</p>
       ) : null}
       {loadError ? <p>読み込みに失敗しました: {loadError}</p> : null}
+      {connected ? <p role="status" style={{ background: "#f1faf4", border: "1px solid #b7d9c2", padding: "12px 14px" }}>@{connected} につながりました。</p> : null}
+      {stage !== "ready" ? <NextStepCard stage={stage} botName={firstBot?.name} /> : null}
 
-      <section style={{ marginTop: 28 }}>
+      {stage === "add_channel" && firstBot ? (
+        <section id="channel" style={{ marginTop: 28 }}>
+          <h2>投稿先のチャンネルを登録</h2>
+          <p>先に Telegram でチャンネルの管理者に {firstBot.name} を追加し、「メッセージの投稿」をオンにしてください。</p>
+          <form action={registerChannel} style={{ display: "grid", gap: 8 }}>
+            <input type="hidden" name="botId" value={firstBot.id} />
+            <label>
+              チャンネル（公開なら @名前、非公開なら -100 から始まる数字）
+              <input name="chatId" required placeholder="@my_channel" style={fieldStyle} />
+            </label>
+            <label>
+              管理画面での表示名
+              <input name="title" required style={fieldStyle} />
+            </label>
+            <label>
+              種類
+              <select name="kind" style={fieldStyle} defaultValue="channel">
+                <option value="channel">チャンネル</option>
+                <option value="group">グループ</option>
+                <option value="supergroup">スーパーグループ</option>
+              </select>
+            </label>
+            <button type="submit" style={buttonStyle}>チャンネルを登録する</button>
+          </form>
+        </section>
+      ) : null}
+
+      <section id="draft" style={{ marginTop: 28 }}>
         <h2>テキスト下書き</h2>
         <form action={createDraft} style={{ display: "grid", gap: 8 }}>
           <label>
-            チャンネル ID
-            <input name="channelId" required style={fieldStyle} />
+            投稿先
+            {channels.length > 0 ? (
+              <select name="channelId" required style={fieldStyle}>
+                {channels.map((channel) => (
+                  <option key={channel.id} value={channel.id}>{channel.title}（{channel.chatId}）</option>
+                ))}
+              </select>
+            ) : (
+              <input name="channelId" required style={fieldStyle} />
+            )}
           </label>
           <label>
             本文
@@ -139,7 +215,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         </form>
       </section>
 
-      <section style={{ marginTop: 32 }}>
+      <section id="queue" style={{ marginTop: 32 }}>
         <h2>pending</h2>
         {approvals.length === 0 ? <p>承認待ちはありません。</p> : null}
         {approvals.map((draft) => (
