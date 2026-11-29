@@ -100,3 +100,7 @@ export function suggestTokenEnvName(username: string): string {
   const core = username.replace(/[^A-Za-z0-9]/g, "").toUpperCase().slice(0, 40);
   return `TELEGRAM_BOT_TOKEN_${core.length > 0 ? core : "MAIN"}`;
 }
+
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
