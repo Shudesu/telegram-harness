@@ -309,3 +309,4 @@ export function redactSecrets(message: string, secrets: readonly string[]): stri
 export * from "./api-schema.js";
 export * from "./bot-api.js";
 export * from "./user-api.js";
+export * from "./token-check.js";

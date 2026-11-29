@@ -4,6 +4,7 @@ import { validateTokenEnvName } from "@telegram-harness/shared";
 import { EnvSecretStore, LOGIN_PHONE_ENV_NAME, LOGIN_SESSION_ENV_NAME, SESSION_ENV_NAME, type SecretStore } from "./secrets.js";
 
 export class FileSecretStore implements SecretStore {
+  readonly persistent = true;
   private readonly memory: EnvSecretStore;
   private readonly values: Record<string, string | undefined>;
   private readonly persisted: Record<string, string> = {};

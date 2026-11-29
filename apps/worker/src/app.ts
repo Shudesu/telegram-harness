@@ -6,6 +6,7 @@ import type { SecretStore, UserAccountClient } from "@telegram-harness/user-acco
 import { Hono } from "hono";
 import type { Deps } from "./deps.js";
 import { nowIso } from "./deps.js";
+import { mountSetup } from "./routes/setup.js";
 import { mountUserAccount } from "./routes/user-account.js";
 import { executeDueAccountActions } from "./services/account-executor.js";
 import { publishDue } from "./services/publisher.js";
@@ -370,6 +371,7 @@ export function createApp(
 
   mountUserAccount(app, deps);
   mountApiOperations(app, deps);
+  mountSetup(app, deps);
   return app;
 }
 
