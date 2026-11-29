@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import type { ConnectState } from "../lib/setup-model";
 
 function api(): { base: string; key: string } {
   const base = process.env.TELEGRAM_HARNESS_API_URL;
@@ -126,4 +127,74 @@ export async function approveAccountAction(formData: FormData): Promise<void> {
 export async function rejectAccountAction(formData: FormData): Promise<void> {
   await post(`/api/account/actions/${String(formData.get("id") ?? "")}/reject`);
   redirect("/?notice=" + encodeURIComponent("アカウント操作を却下しました。"));
+}
+
+// --- First connection (token paste). The pasted token goes to the worker and is never echoed back.
+
+interface SetupReply {
+  success: boolean;
+  error?: string;
+  message?: string;
+  fix?: string;
+  data?: { username?: string; tokenEnvName?: string; verified?: string };
+}
+
+async function setupCall(path: string, body: unknown): Promise<SetupReply> {
+  try {
+    const { base, key } = api();
+    const response = await fetch(`${base}${path}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+      cache: "no-store",
+    });
+    return (await response.json()) as SetupReply;
+  } catch {
+    return { success: false, error: "worker_unreachable", message: "管理サーバーに接続できませんでした。", fix: "サーバーが動いているか確認して、もう一度押してください。トークンは悪くない可能性が高いです。" };
+  }
+}
+
+function toConnectState(reply: SetupReply): ConnectState {
+  const code = reply.error ?? "unknown";
+  if (code === "secret_store_not_persistent") {
+    return { kind: "needs_secret", tokenEnvName: "TELEGRAM_BOT_TOKEN_MAIN", message: reply.message ?? "", fix: reply.fix ?? "" };
+  }
+  return { kind: "error", code, message: reply.message ?? "接続できませんでした。", fix: reply.fix ?? "もう一度試してください。" };
+}
+
+export async function connectBot(_previous: ConnectState, formData: FormData): Promise<ConnectState> {
+  const reply = await setupCall("/api/setup/token", { token: String(formData.get("token") ?? "") });
+  if (!reply.success) return toConnectState(reply);
+  redirect(`/?connected=${encodeURIComponent(reply.data?.username ?? "")}`);
+}
+
+export async function registerBotSecret(_previous: ConnectState, formData: FormData): Promise<ConnectState> {
+  const reply = await setupCall("/api/setup/token", { tokenEnvName: String(formData.get("tokenEnvName") ?? "") });
+  if (!reply.success) return { kind: "error", code: reply.error ?? "unknown", message: reply.message ?? "登録できませんでした。", fix: reply.fix ?? "" };
+  redirect(`/?connected=${encodeURIComponent(reply.data?.username ?? "")}`);
+}
+
+export async function registerChannel(formData: FormData): Promise<void> {
+  const { base, key } = api();
+  const response = await fetch(`${base}/api/channels`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      botId: String(formData.get("botId") ?? ""),
+      chatId: String(formData.get("chatId") ?? "").trim(),
+      title: String(formData.get("title") ?? "").trim(),
+      kind: String(formData.get("kind") ?? "channel"),
+    }),
+    cache: "no-store",
+  });
+  if (!response.ok) {
+    const error = ((await response.json().catch(() => ({}))) as { error?: string }).error ?? "";
+    const text: Record<string, string> = {
+      invalid_chat_id: "チャンネルの指定が違います。公開チャンネルは @ から始まる名前、非公開は -100 から始まる数字です。",
+      duplicate_channel: "このチャンネルはすでに登録されています。",
+      invalid_title: "表示名は1〜128文字で入力してください。",
+    };
+    redirect(`/?notice=${encodeURIComponent(text[error] ?? "チャンネルを登録できませんでした。入力を確認してください。")}`);
+  }
+  redirect("/?notice=" + encodeURIComponent("チャンネルを登録しました。次は最初の下書きです。"));
 }

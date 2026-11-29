@@ -1,6 +1,8 @@
 const SECRET_NAME = /^[A-Z][A-Z0-9_]{2,64}$/;
 
 export interface SecretStore {
+  /** True when a value written with put() survives a restart. Unset means it does not. */
+  readonly persistent?: boolean;
   get(name: string): Promise<string | undefined>;
   put(name: string, value: string): Promise<void>;
   delete(name: string): Promise<void>;
